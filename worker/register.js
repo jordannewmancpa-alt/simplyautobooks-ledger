@@ -1,0 +1,9 @@
+function registerRows(state,canRecon){
+ const rows=state.transactions.map((t,i)=>({i,date:normalizeDate(t[0])||t[0],description:t[1],amount:t[2],category:t[3],contact:t[4],status:t[5],accountId:t[6]||'',source:t[8]==='Manual'?'Manual':t[7]?'Imported':'Legacy / unspecified',cleared:canRecon?'Not recorded':'Not available',reconciled:canRecon?'No':'Not available',balance:null,daily:null,balanceBasis:'Unverified'}));
+ const groups=new Map();for(let row of rows){if(!groups.has(row.accountId))groups.set(row.accountId,[]);groups.get(row.accountId).push(row)}
+ for(let [id,group] of groups){group.sort((a,b)=>a.date.localeCompare(b.date)||a.i-b.i);const records=canRecon&&id?state.reconciliations.filter(r=>r.id===id&&r.signature===transactionSignature(state,id,r.from,r.to)):[];const verified=records.filter(r=>r.verified&&r.difference===0);let balance=0,anchored=false,lastAnchor='';for(let row of group){let rec=records.filter(r=>r.from<=row.date&&r.to>=row.date).at(-1);if(rec){let period=state.transactions.map((t,i)=>({t,i})).filter(x=>x.t[6]===id&&normalizeDate(x.t[0])>=rec.from&&normalizeDate(x.t[0])<=rec.to),pos=period.findIndex(x=>x.i===row.i);if(rec.verified&&rec.difference===0){row.cleared='Yes';row.reconciled='Yes'}else if(Array.isArray(rec.clearedOrdinals)&&rec.clearedOrdinals.includes(pos))row.cleared='Yes'}
+ let anchor=verified.filter(r=>r.from<=row.date).sort((a,b)=>a.from.localeCompare(b.from)).at(-1);if(anchor&&anchor.from!==lastAnchor){balance=Math.round(anchor.opening*100)+group.filter(x=>x.date>=anchor.from&&(x.date<row.date||x.date===row.date&&x.i<row.i)).reduce((n,x)=>n+Math.round(x.amount*100),0);anchored=true;lastAnchor=anchor.from}balance+=Math.round(row.amount*100);row.balance=balance/100;row.balanceBasis=anchored?'Statement-anchored':'Activity only (opening unknown)';}
+ let daily=new Map();for(let row of group)daily.set(row.date,row.balance);for(let row of group)row.daily=daily.get(row.date);
+ }
+ return rows;
+}
